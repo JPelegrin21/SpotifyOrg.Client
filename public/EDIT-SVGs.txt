@@ -1,0 +1,11 @@
+Right click -> Open With -> Text Editor
+
+Todo lo que pongas en public/ se copia tal cual al build final, sin pasar por el sistema de imports de Vite
+
+Es útil para:
+
+Íconos globales (favicon.ico, favicon.svg).
+
+Archivos estáticos grandes (imágenes, PDFs, videos).
+
+Archivos que no quieres que pasen por el empaquetado de Vite/Webpack.
