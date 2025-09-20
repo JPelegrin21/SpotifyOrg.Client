@@ -1,73 +1,102 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+// components/LikedSongsPanel.jsx
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { api } from '../api/http';
 import PlaylistPanel from './PlaylistPanel';
 
 export default function LikedSongsPanel() {
   const [tracks, setTracks] = useState([]);
   const [offset, setOffset] = useState(0);
-  const [total, setTotal] = useState(null);
 
-  // loading: primera página; loadingMore: páginas siguientes
+  // Totales (servidor base y visual con delta local)
+  const [serverTotal, setServerTotal] = useState(null);
+  const [visualTotal, setVisualTotal] = useState(null);
+
+  // Flags de carga
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  const limit = 50; // Spotify para liked suele ir con 50
+  const limit = 50;
   const didInit = useRef(false);
 
+  // Sets locales para no duplicar y no resucitar quitados
+  const [removedUris] = useState(() => new Set());
+  const [seenUris] = useState(() => new Set());
+
   const hasMore = useMemo(
-    () => total == null || tracks.length < total,
-    [tracks.length, total]
+    () => serverTotal == null || offset < serverTotal, // seguimos paginando mientras el servidor diga que quedan
+    [offset, serverTotal]
   );
 
-  // Normaliza el track para asegurar uri y estructura
   const normalize = (t) => {
     if (!t) return null;
     const uri = t.uri || (t.id ? `spotify:track:${t.id}` : undefined);
     return { ...t, uri };
   };
 
-  // Carga de una página (reutilizable para 1ª y siguientes)
+  const filterNewPage = useCallback((arr) => {
+    const out = [];
+    for (const t of arr) {
+      if (!t?.uri) continue;
+      if (removedUris.has(t.uri)) continue;
+      if (seenUris.has(t.uri)) continue;
+      seenUris.add(t.uri);
+      out.push(t);
+    }
+    return out;
+  }, [removedUris, seenUris]);
+
   async function fetchPage({ isFirstPage = false } = {}) {
-    // Evita concurrencia
     if (isFirstPage ? loading : loadingMore) return;
 
     isFirstPage ? setLoading(true) : setLoadingMore(true);
     try {
       const data = await api.getLikedTracks({ limit, offset });
+
+      if (typeof data.total === 'number' && serverTotal == null) {
+        setServerTotal(data.total);
+        setVisualTotal(data.total - removedUris.size);
+      }
+
       const pageTracks = (data.items || [])
         .map((x) => normalize(x.track))
         .filter(Boolean);
 
-      setTracks((prev) => (isFirstPage ? pageTracks : [...prev, ...pageTracks]));
-      if (typeof data.total === 'number') setTotal(data.total);
+      const filtered = filterNewPage(pageTracks);
 
+      setTracks((prev) => (isFirstPage ? filtered : [...prev, ...filtered]));
       setOffset((prev) => prev + limit);
     } finally {
       isFirstPage ? setLoading(false) : setLoadingMore(false);
     }
   }
 
-  // 1ª carga
   useEffect(() => {
-    if (didInit.current) return; // ← bloquea el segundo montaje de StrictMode
+    if (didInit.current) return;
     didInit.current = true;
     fetchPage({ isFirstPage: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Handlers DnD (idénticos a tu versión, con payload útil)
+  // DnD payload útil
   const handleDragStart = (track, ev) => {
     try {
       const payload = { type: 'track', uri: track.uri, track };
       ev.dataTransfer.setData('application/json', JSON.stringify(payload));
       ev.dataTransfer.setData('text/plain', track.uri);
       ev.dataTransfer.effectAllowed = 'copyMove';
-    } catch {}
+    } catch { }
   };
+  const handleDragEnd = () => { };
+  const handleDrop = () => { };
 
-  const handleDragEnd = () => {};
-  const handleDrop = () => {};   // no aceptamos drop en “Me gusta”
-  const handleRemove = () => {}; // no permitimos “quitar” desde aquí
+  // Quitar local (no API): actualiza visualTotal y bloquea reaparición
+  const handleRemove = (trackUri) => {
+    if (!trackUri) return;
+    removedUris.add(trackUri);
+    setTracks(prev => prev.filter(t => t.uri !== trackUri));
+    setVisualTotal(prev => (prev == null ? null : Math.max(0, prev - 1)));
+    seenUris.add(trackUri); // evita reinsertarlo al paginar
+  };
 
   return (
     <div>
@@ -76,22 +105,19 @@ export default function LikedSongsPanel() {
         title="Tus me gusta"
         isLiked
         tracks={tracks}
-        totalCount={total ?? tracks.length}
+        totalCount={visualTotal ?? tracks.length}
         loading={loading && tracks.length === 0}
         loadingMore={loadingMore}
         hasMore={hasMore}
         onLoadMore={() => fetchPage({ isFirstPage: false })}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
-        onDrop={handleDrop}
+        onDrop={handleDrop}       // no aceptamos drop en “Me gusta”
         onRemove={handleRemove}
-        // Opcional: puedes ajustar estas props del panel virtualizado
-        // rowHeight={56}
-        // viewportHeight={460}
-        // prefetchThreshold={5}
+      // No pasamos onClose → el botón Cerrar NO aparece
       />
 
-      {/* Botón fallback “Cargar más” por si alguien prefiere click manual */}
+      {/* Botón fallback manual (opcional) */}
       {hasMore && (
         <button
           className="btn small"

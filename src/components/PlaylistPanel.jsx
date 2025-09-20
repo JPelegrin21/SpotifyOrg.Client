@@ -12,15 +12,14 @@ export default function PlaylistPanel({
     loading,
     loadingMore,
     hasMore,
-    onClose,
+    onClose,        // si no viene, no se muestra botón
     onDragStart,
     onDragEnd,
     onDrop,
     onRemove,
     onLoadMore,
-    // Opcionales:
     viewportHeight = 460,
-    prefetchPx = 300, // “acolchado” inferior para pre-cargar
+    prefetchPx = 300, // px antes del fondo para disparar endReached
 }) {
     const listRef = useRef(null);
 
@@ -38,13 +37,14 @@ export default function PlaylistPanel({
                     <strong title={title} style={styles.title}>
                         {title || `Playlist ${playlistId}`}
                     </strong>
-                    {isLiked && <span style={styles.likedChip} title="Esta playlist solo copia (no mueve)">♥ Me gusta</span>}
+                    {isLiked && (
+                        <span style={styles.likedChip} title="Esta playlist solo copia (no mueve)">
+                            ♥ Me gusta
+                        </span>
+                    )}
                 </div>
-                {/* 👇 Renderiza el botón solo si hay onClose */}
                 {onClose && (
-                    <button className="btn small" onClick={onClose}>
-                        Cerrar
-                    </button>
+                    <button className="btn small" onClick={onClose}>Cerrar</button>
                 )}
             </div>
 
@@ -56,16 +56,13 @@ export default function PlaylistPanel({
                 Arrastra canciones entre paneles. <span style={{ opacity: .8 }}>Mantén <kbd>Alt</kbd> para copiar.</span>
             </div>
 
-            {/* Viewport fijo; Virtuoso virtualiza dentro */}
             <div style={{ height: viewportHeight }}>
                 <Virtuoso
                     ref={listRef}
                     style={{ height: '100%' }}
                     data={tracks}
-                    // Se dispara al llegar al final (con margen inferior):
                     endReached={() => { if (hasMore && !loadingMore) onLoadMore?.(); }}
                     increaseViewportBy={{ top: 0, bottom: prefetchPx }}
-                    // Render de cada fila:
                     itemContent={(index, t) => (
                         <Row
                             key={`${t?.uri ?? 'row'}-${index}`}
@@ -74,7 +71,6 @@ export default function PlaylistPanel({
                             itemData={itemData}
                         />
                     )}
-                    // Footer opcional con loader:
                     components={{
                         Footer: () => hasMore ? (
                             <div style={rowStyles.loader}>
@@ -126,8 +122,5 @@ const styles = {
 };
 
 const rowStyles = {
-    loader: {
-        height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center',
-        opacity: .7, fontSize: 12
-    }
+    loader: { height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: .7, fontSize: 12 }
 };
