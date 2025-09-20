@@ -1,4 +1,3 @@
-// components/LikedSongsPanel.jsx
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/http';
 import PlaylistPanel from './PlaylistPanel';
@@ -82,7 +81,6 @@ export default function LikedSongsPanel() {
         loadingMore={loadingMore}
         hasMore={hasMore}
         onLoadMore={() => fetchPage({ isFirstPage: false })}
-        onClose={() => {}}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
         onDrop={handleDrop}

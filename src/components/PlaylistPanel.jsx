@@ -40,7 +40,12 @@ export default function PlaylistPanel({
                     </strong>
                     {isLiked && <span style={styles.likedChip} title="Esta playlist solo copia (no mueve)">♥ Me gusta</span>}
                 </div>
-                <button className="btn small" onClick={onClose}>Cerrar</button>
+                {/* 👇 Renderiza el botón solo si hay onClose */}
+                {onClose && (
+                    <button className="btn small" onClick={onClose}>
+                        Cerrar
+                    </button>
+                )}
             </div>
 
             <div style={styles.count}>
