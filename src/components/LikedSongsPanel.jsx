@@ -7,11 +7,18 @@ export default function LikedSongsPanel() {
   const [tracks, setTracks] = useState([]);
   const [offset, setOffset] = useState(0);
   const [total, setTotal] = useState(null);
-  const [loading, setLoading] = useState(false);
 
-  const limit = 50;
+  // loading: primera página; loadingMore: páginas siguientes
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const limit = 50; // Spotify para liked suele ir con 50
   const didInit = useRef(false);
-  const canLoadMore = useMemo(() => total == null || tracks.length < total, [tracks.length, total]);
+
+  const hasMore = useMemo(
+    () => total == null || tracks.length < total,
+    [tracks.length, total]
+  );
 
   // Normaliza el track para asegurar uri y estructura
   const normalize = (t) => {
@@ -20,43 +27,48 @@ export default function LikedSongsPanel() {
     return { ...t, uri };
   };
 
-  async function loadMore() {
-    setLoading(true);
+  // Carga de una página (reutilizable para 1ª y siguientes)
+  async function fetchPage({ isFirstPage = false } = {}) {
+    // Evita concurrencia
+    if (isFirstPage ? loading : loadingMore) return;
+
+    isFirstPage ? setLoading(true) : setLoadingMore(true);
     try {
       const data = await api.getLikedTracks({ limit, offset });
       const pageTracks = (data.items || [])
         .map((x) => normalize(x.track))
         .filter(Boolean);
 
-      setTracks((prev) => [...prev, ...pageTracks]);
-      setTotal(typeof data.total === 'number' ? data.total : total);
+      setTracks((prev) => (isFirstPage ? pageTracks : [...prev, ...pageTracks]));
+      if (typeof data.total === 'number') setTotal(data.total);
+
       setOffset((prev) => prev + limit);
     } finally {
-      setLoading(false);
+      isFirstPage ? setLoading(false) : setLoadingMore(false);
     }
   }
 
+  // 1ª carga
   useEffect(() => {
-    if (didInit.current) return;   // ← bloquea el segundo montaje de StrictMode
+    if (didInit.current) return; // ← bloquea el segundo montaje de StrictMode
     didInit.current = true;
-    loadMore();
+    fetchPage({ isFirstPage: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Arrastre: adjuntamos payload útil para que otros paneles lo lean
+  // Handlers DnD (idénticos a tu versión, con payload útil)
   const handleDragStart = (track, ev) => {
     try {
       const payload = { type: 'track', uri: track.uri, track };
       ev.dataTransfer.setData('application/json', JSON.stringify(payload));
-      ev.dataTransfer.setData('text/plain', track.uri); // fallback sencillo
+      ev.dataTransfer.setData('text/plain', track.uri);
       ev.dataTransfer.effectAllowed = 'copyMove';
-      // si se mantiene Alt, algunos navegadores cambiarán el dropEffect a 'copy'
     } catch {}
   };
 
   const handleDragEnd = () => {};
-  const handleDrop = () => {};     // no aceptamos drop en “Me gusta”
-  const handleRemove = () => {};   // no permitimos “quitar” de Me Gusta desde aquí
+  const handleDrop = () => {};   // no aceptamos drop en “Me gusta”
+  const handleRemove = () => {}; // no permitimos “quitar” desde aquí
 
   return (
     <div>
@@ -65,23 +77,31 @@ export default function LikedSongsPanel() {
         title="Tus me gusta"
         isLiked
         tracks={tracks}
+        totalCount={total ?? tracks.length}
         loading={loading && tracks.length === 0}
+        loadingMore={loadingMore}
+        hasMore={hasMore}
+        onLoadMore={() => fetchPage({ isFirstPage: false })}
         onClose={() => {}}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
         onDrop={handleDrop}
         onRemove={handleRemove}
+        // Opcional: puedes ajustar estas props del panel virtualizado
+        // rowHeight={56}
+        // viewportHeight={460}
+        // prefetchThreshold={5}
       />
 
-      {/* Botón cargar más (si hay) */}
-      {canLoadMore && (
+      {/* Botón fallback “Cargar más” por si alguien prefiere click manual */}
+      {hasMore && (
         <button
           className="btn small"
-          onClick={loadMore}
-          disabled={loading}
+          onClick={() => fetchPage({ isFirstPage: false })}
+          disabled={loadingMore}
           style={{ marginTop: 8, width: '100%' }}
         >
-          {loading ? 'Cargando…' : 'Cargar más'}
+          {loadingMore ? 'Cargando…' : 'Cargar más'}
         </button>
       )}
     </div>
