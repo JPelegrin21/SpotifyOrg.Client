@@ -27,7 +27,7 @@ export const api = {
   getMyPlaylists() {
     return request('/user/me/playlists');
   },
-  
+
   getPlaylistTracks(id, params = {}) {
     if (!id) throw new Error('playlistId requerido');
     const qs = new URLSearchParams(params).toString();
@@ -47,6 +47,14 @@ export const api = {
   },
 
   getLikedTracks({ limit = 50, offset = 0 } = {}) {
-  return request(`/api/me/tracks?limit=${limit}&offset=${offset}`);
+    return request(`/api/me/tracks?limit=${limit}&offset=${offset}`);
   },
+
+  getPlaylistContains(id, uri) {
+    if (!id) throw new Error('playlistId requerido');
+    if (!uri) throw new Error('uri requerido');
+    const path = `/api/playlists/${encodeURIComponent(id)}/contains?uri=${encodeURIComponent(uri)}`;
+    return request(path);
+  },
+
 };

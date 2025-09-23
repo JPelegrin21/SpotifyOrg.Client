@@ -1,5 +1,5 @@
 // components/PlaylistPanel.jsx
-import { memo, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import TrackRow from './TrackRow';
 
@@ -12,26 +12,58 @@ export default function PlaylistPanel({
     loading,
     loadingMore,
     hasMore,
-    onClose,        // si no viene, no se muestra botón
+    onClose,            // si no viene, no se muestra botón
     onDragStart,
     onDragEnd,
-    onDrop,
+    onDrop,             // (toIndex, event?) =>
     onRemove,
     onLoadMore,
+    highlightUris,      // Set<string> con URIs a resaltar en azul
+    onContextMenuTrack, // (track, MouseEvent) => void
+    containerProps = {},
+
+    // focus helpers
+    focusUri,           // opcional (fallback por URI)
+    focusReqKey,        // cambia para forzar el efecto por URI
+    focusIndex,         // 👈 índice ya resuelto por el padre (preferente)
+
     viewportHeight = 460,
-    prefetchPx = 300, // px antes del fondo para disparar endReached
+    prefetchPx = 300,   // px antes del fondo para disparar endReached
 }) {
     const listRef = useRef(null);
 
     const handleDragOver = (e) => { e.preventDefault(); };
-    const handleDropAtEnd = (e) => { e.preventDefault(); onDrop?.(tracks.length); };
+    const handleDropAtEnd = (e) => { e.preventDefault(); onDrop?.(tracks.length, e); };
 
     const itemData = useMemo(() => ({
-        onDragStart, onDragEnd, onDrop, onRemove
-    }), [onDragStart, onDragEnd, onDrop, onRemove]);
+        onDragStart, onDragEnd, onDrop, onRemove, onContextMenuTrack, highlightUris
+    }), [onDragStart, onDragEnd, onDrop, onRemove, onContextMenuTrack, highlightUris]);
+
+    // 📌 Scroll preferente por índice (más fiable con lista virtualizada)
+    useEffect(() => {
+        if (!Number.isInteger(focusIndex)) return;
+        const id = requestAnimationFrame(() => {
+            listRef.current?.scrollToIndex?.({ index: focusIndex, align: 'center', behavior: 'smooth' });
+        });
+        return () => cancelAnimationFrame(id);
+    }, [focusIndex]);
+
+    // Fallback: scroll por URI si no hay índice
+    useEffect(() => {
+        if (!focusUri || !tracks?.length) return;
+        const idx = tracks.findIndex(t => t?.uri === focusUri);
+        if (idx < 0) return;
+        listRef.current?.scrollToIndex?.({ index: idx, align: 'center', behavior: 'smooth' });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [focusReqKey, focusUri, tracks]);
 
     return (
-        <div style={styles.panel} onDragOver={handleDragOver} onDrop={handleDropAtEnd}>
+        <div
+            style={styles.panel}
+            onDragOver={handleDragOver}
+            onDrop={handleDropAtEnd}
+            {...containerProps} // permite inyectar onDragOver/onDrop externos (LikedSongsPanel, etc.)
+        >
             <div style={styles.panelHeader}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <strong title={title} style={styles.title}>
@@ -85,16 +117,30 @@ export default function PlaylistPanel({
 }
 
 const Row = memo(function Row({ track, index, itemData }) {
-    const { onDragStart, onDragEnd, onDrop, onRemove } = itemData;
+    const { onDragStart, onDragEnd, onDrop, onRemove, onContextMenuTrack, highlightUris } = itemData;
+    const isHighlighted = !!highlightUris?.has?.(track?.uri);
+
     return (
-        <TrackRow
-            track={track}
-            index={index}
-            onDragStart={(ev) => onDragStart?.(track, ev)}
-            onDragEnd={onDragEnd}
-            onDropHere={() => onDrop?.(index)}
-            onRemove={() => onRemove?.(track.uri)}
-        />
+        <div
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => onDrop?.(index, e)}
+            onContextMenu={(e) => onContextMenuTrack?.(track, e)}
+            style={{
+                borderRadius: 10,
+                background: isHighlighted ? 'rgba(83, 155, 255, .22)' : 'rgba(255,255,255,.06)', // 👈 “zona gris” → azul
+                outline: isHighlighted ? '1px solid rgba(83, 155, 255, .55)' : '1px solid rgba(255,255,255,.08)',
+                transition: 'background .18s ease',
+            }}
+        >
+            <TrackRow
+                track={track}
+                index={index}
+                onDragStart={(ev) => onDragStart?.(track, ev)}
+                onDragEnd={onDragEnd}
+                onDropHere={() => { }}
+                onRemove={() => onRemove?.(track.uri)}
+            />
+        </div>
     );
 });
 

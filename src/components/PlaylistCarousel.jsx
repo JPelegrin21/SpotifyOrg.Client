@@ -1,20 +1,24 @@
+// components/PlaylistCarousel.jsx
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 /**
  * props:
  *  - items: array de playlists de Spotify (p.ej. playlists.items del payload original)
- *  - title?: string               -> título opcional encima del carrusel
- *  - onSelect?: (playlist) => any -> callback al hacer click en una tarjeta
+ *  - title?: string
+ *  - onSelect?: (playlist) => any
  */
 export default function PlaylistCarousel({ items = [], title = 'Tus playlists', onSelect }) {
   const containerRef = useRef(null);
-  const snapTimerRef = useRef(null);     // ← timer para reactivar el snap
+  const snapTimerRef = useRef(null);
   const [canLeft, setCanLeft] = useState(false);
   const [canRight, setCanRight] = useState(false);
-  const [noSnap, setNoSnap] = useState(false); // ← flag para desactivar snap mientras se interactúa
+  const [noSnap, setNoSnap] = useState(false);
 
-  const cardWidth = 220; // px (incluye gap aproximado)
-  const scrollStep = cardWidth * 2.5; // cuánto avanzar por click
+  // OVERRIDES de totales recibidos del Workspace
+  const [totalsOverride, setTotalsOverride] = useState({}); // { [playlistId]: totalReal }
+
+  const cardWidth = 220;
+  const scrollStep = cardWidth * 2.5;
 
   const playlists = useMemo(() => {
     const seen = new Set();
@@ -29,40 +33,42 @@ export default function PlaylistCarousel({ items = [], title = 'Tus playlists', 
     const el = containerRef.current;
     if (!el) return;
     const { scrollLeft, scrollWidth, clientWidth } = el;
-
     const nextLeft = scrollLeft > 0;
     const nextRight = scrollLeft + clientWidth < scrollWidth - 1;
-
     setCanLeft(prev => (prev !== nextLeft ? nextLeft : prev));
     setCanRight(prev => (prev !== nextRight ? nextRight : prev));
   };
 
-  // Desactiva el snap durante el gesto y lo reactiva tras una breve inactividad
   const kickNoSnap = () => {
     if (!noSnap) setNoSnap(true);
     clearTimeout(snapTimerRef.current);
     snapTimerRef.current = setTimeout(() => setNoSnap(false), 180);
   };
 
+  // Escuchar eventos del Workspace con el total real
+  useEffect(() => {
+    const handler = (e) => {
+      const { id, total } = e.detail || {};
+      if (!id || typeof total !== 'number') return;
+      setTotalsOverride(prev => (prev[id] === total ? prev : { ...prev, [id]: total }));
+    };
+    window.addEventListener('playlist-total-update', handler);
+    return () => window.removeEventListener('playlist-total-update', handler);
+  }, []);
+
   useEffect(() => {
     updateArrows();
     const el = containerRef.current;
     if (!el) return;
 
-    // Throttle con rAF para no spamear setState
     let ticking = false;
     const onScroll = () => {
-      // mientras hay scroll, mantén el no-snap un poco más
       kickNoSnap();
       if (ticking) return;
       ticking = true;
-      requestAnimationFrame(() => {
-        updateArrows();
-        ticking = false;
-      });
+      requestAnimationFrame(() => { updateArrows(); ticking = false; });
     };
 
-    // Algunos navegadores soportan 'scrollend'; si existe, reactivamos snap justo al terminar
     const onScrollEnd = () => {
       clearTimeout(snapTimerRef.current);
       setNoSnap(false);
@@ -75,12 +81,8 @@ export default function PlaylistCarousel({ items = [], title = 'Tus playlists', 
     el.addEventListener('scroll', onScroll, { passive: true });
     el.addEventListener('wheel', onWheel, { passive: true });
     el.addEventListener('pointerdown', onPointerDown, { passive: true });
-    el.addEventListener('touchstart', onTouchStart, { passive: true });
-
-    // registra scrollend solo si está soportado
-    if ('onscrollend' in el) {
-      el.addEventListener('scrollend', onScrollEnd);
-    }
+    el.addEventListener('touchstart', onTouchStart);
+    if ('onscrollend' in el) el.addEventListener('scrollend', onScrollEnd);
 
     const onResize = () => updateArrows();
     window.addEventListener('resize', onResize);
@@ -90,9 +92,7 @@ export default function PlaylistCarousel({ items = [], title = 'Tus playlists', 
       el.removeEventListener('wheel', onWheel);
       el.removeEventListener('pointerdown', onPointerDown);
       el.removeEventListener('touchstart', onTouchStart);
-      if ('onscrollend' in el) {
-        el.removeEventListener('scrollend', onScrollEnd);
-      }
+      if ('onscrollend' in el) el.removeEventListener('scrollend', onScrollEnd);
       window.removeEventListener('resize', onResize);
       clearTimeout(snapTimerRef.current);
     };
@@ -101,20 +101,13 @@ export default function PlaylistCarousel({ items = [], title = 'Tus playlists', 
   const scrollByDir = (dir) => {
     const el = containerRef.current;
     if (!el) return;
-    // al usar botones, también desactiva snap durante el movimiento suave
     kickNoSnap();
     el.scrollBy({ left: dir * scrollStep, behavior: 'smooth' });
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      scrollByDir(+1);
-    }
-    if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      scrollByDir(-1);
-    }
+    if (e.key === 'ArrowRight') { e.preventDefault(); scrollByDir(+1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); scrollByDir(-1); }
   };
 
   const getCover = (p) =>
@@ -124,9 +117,7 @@ export default function PlaylistCarousel({ items = [], title = 'Tus playlists', 
     <div style={styles.wrapper}>
       <div style={styles.header}>
         <h2 style={styles.title}>{title}</h2>
-        <div style={styles.hint}>
-          Usa las flechas o arrastra con el trackpad/ratón
-        </div>
+        <div style={styles.hint}>Usa las flechas o arrastra con el trackpad/ratón</div>
       </div>
 
       <div style={styles.carouselBox} onKeyDown={handleKeyDown}>
@@ -136,9 +127,7 @@ export default function PlaylistCarousel({ items = [], title = 'Tus playlists', 
           disabled={!canLeft}
           onClick={() => scrollByDir(-1)}
           style={{ ...styles.arrowBtn, ...styles.leftBtn, opacity: canLeft ? 1 : 0.4 }}
-        >
-          ‹
-        </button>
+        >‹</button>
 
         <div
           ref={containerRef}
@@ -149,7 +138,9 @@ export default function PlaylistCarousel({ items = [], title = 'Tus playlists', 
         >
           {playlists.map((p) => {
             const img = getCover(p);
-            const tracks = p?.tracks?.total ?? 0;
+            const tracks = (typeof totalsOverride[p.id] === 'number')
+              ? totalsOverride[p.id]
+              : (p?.tracks?.total ?? 0);
             const owner = p?.owner?.display_name || p?.owner?.id || '—';
             return (
               <button
@@ -191,9 +182,7 @@ export default function PlaylistCarousel({ items = [], title = 'Tus playlists', 
           disabled={!canRight}
           onClick={() => scrollByDir(+1)}
           style={{ ...styles.arrowBtn, ...styles.rightBtn, opacity: canRight ? 1 : 0.4 }}
-        >
-          ›
-        </button>
+        >›</button>
       </div>
     </div>
   );
@@ -218,7 +207,7 @@ const styles = {
     gap: 14,
     overflowX: 'auto',
     overflowY: 'hidden',
-    padding: '6px 42px',         // deja espacio para flechas superpuestas
+    padding: '6px 42px',
     scrollBehavior: 'smooth',
     scrollSnapType: 'x proximity',
     WebkitOverflowScrolling: 'touch',
@@ -226,9 +215,7 @@ const styles = {
     overscrollBehaviorX: 'contain',
     scrollbarGutter: 'stable',
   },
-  // cuando noSnap=true desactivamos el snap
   noSnap: { scrollSnapType: 'none' },
-
   card: {
     display: 'flex',
     flexDirection: 'column',
@@ -252,20 +239,8 @@ const styles = {
     background: 'linear-gradient(45deg, #222, #333)',
     border: '1px solid rgba(255,255,255,0.06)',
   },
-  coverImg: {
-    width: '100%',
-    height: '100%',
-    objectFit: 'cover',
-    display: 'block',
-  },
-  coverFallback: {
-    width: '100%',
-    height: '100%',
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 42,
-    opacity: 0.5,
-  },
+  coverImg: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
+  coverFallback: { width: '100%', height: '100%', display: 'grid', placeItems: 'center', fontSize: 42, opacity: 0.5 },
   meta: { display: 'grid', gap: 4 },
   name: { fontWeight: 600, fontSize: 14, lineHeight: 1.2 },
   sub: { fontSize: 12, opacity: 0.8 },

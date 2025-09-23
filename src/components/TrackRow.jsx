@@ -1,45 +1,73 @@
-export default function TrackRow({ track, index, onDragStart, onDragEnd, onDropHere, onRemove }) {
-    const onDragStartLocal = (e) => {
-        e.dataTransfer.effectAllowed = 'move';
-        onDragStart?.(e); // ← pasamos el evento para detectar Alt en el contenedor
-    };
-    const onDragOverLocal = (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; };
-    const onDropLocal = (e) => { e.preventDefault(); onDropHere?.(); };
-    const onDragEndLocal = () => onDragEnd?.();
+// components/TrackRow.jsx
+// ⬇️ Esta versión acepta 'highlighted' y 'selected' para teñir el tile.
+// Si tu TrackRow ya tenía estilos propios, integra la lógica de background donde pintas el contenedor del tile.
 
-    const img = track.album?.images?.[2]?.url || track.album?.images?.[1]?.url || track.album?.images?.[0]?.url || '';
+export default function TrackRow({
+    track,
+    index,
+    onDragStart,
+    onDragEnd,
+    onDropHere,
+    onRemove,
+    highlighted = false, // azul fuerte (reveal)
+    selected = false,    // azul suave (selección normal)
+}) {
+    if (!track) return null;
+
+    const tileBg = highlighted
+        ? 'rgba(80,160,255,.22)'
+        : selected
+            ? 'rgba(80,160,255,.12)'
+            : 'rgba(255,255,255,.08)'; // ← tu gris original (ajústalo si usabas otro)
+
+    const tileBorder = highlighted
+        ? '1px solid rgba(80,160,255,.45)'
+        : '1px solid rgba(255,255,255,.12)';
 
     return (
-        <div style={styles.rowWrapper}>
-            {/* Zona de caída antes de la fila */}
-            <div onDragOver={onDragOverLocal} onDrop={onDropLocal} style={styles.dropZone} aria-hidden="true" />
+        <div
+            role="listitem"
+            draggable
+            onDragStart={onDragStart}
+            onDragEnd={onDragEnd}
+            onDrop={onDropHere}
+            style={{
+                display: 'grid',
+                gridTemplateColumns: '40px 1fr auto',
+                gap: 10,
+                alignItems: 'center',
+                padding: 10,
+                borderRadius: 12,
+                background: tileBg,      // 👈 el tile gris pasa a azul aquí
+                border: tileBorder,
+            }}
+            title={track?.name || track?.uri}
+        >
+            {/* cover */}
+            <img
+                src={track?.album?.images?.[2]?.url || track?.album?.images?.[1]?.url || track?.album?.images?.[0]?.url || ''}
+                alt=""
+                style={{ width: 40, height: 40, borderRadius: 8, objectFit: 'cover', background: '#222' }}
+                loading="lazy"
+                decoding="async"
+            />
 
-            <div
-                draggable
-                onDragStart={onDragStartLocal}
-                onDragEnd={onDragEndLocal}
-                style={styles.row}
-                role="listitem"
-                title={`${track.name} · ${track.artists?.map(a => a.name).join(', ')}`}
-            >
-                <img src={img} alt="" width={40} height={40} style={{ borderRadius: 6, objectFit: 'cover' }} />
-                <div style={{ display: 'grid', gap: 2 }}>
-                    <div style={{ fontSize: 14, fontWeight: 600 }}>{track.name}</div>
-                    <div style={{ fontSize: 12, opacity: .8 }}>
-                        {track.artists?.map(a => a.name).join(', ')} · {track.album?.name}
-                    </div>
+            {/* meta */}
+            <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 600, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+                    {track?.name || track?.uri}
                 </div>
-                <button className="btn small" onClick={onRemove} style={{ marginLeft: 'auto' }}>Quitar</button>
+                <div style={{ opacity: .8, fontSize: 12, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+                    {(track?.artists?.map?.(a => a?.name).join(', ') || '—')}{track?.album?.name ? ` · ${track.album.name}` : ''}
+                </div>
             </div>
+
+            {/* quitar */}
+            {onRemove && (
+                <button className="btn small" onClick={onRemove}>
+                    Quitar
+                </button>
+            )}
         </div>
     );
 }
-
-const styles = {
-    rowWrapper: { display: 'grid', gap: 6 },
-    dropZone: { height: 10, borderRadius: 6, border: '1px dashed transparent' },
-    row: {
-        display: 'grid', gridTemplateColumns: '40px 1fr auto', alignItems: 'center',
-        gap: 10, padding: 8, borderRadius: 8, background: 'rgba(0,0,0,.25)', border: '1px solid rgba(255,255,255,.06)',
-    },
-};

@@ -1,5 +1,5 @@
 // components/LikedSongsPanel.jsx
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/http';
 import PlaylistPanel from './PlaylistPanel';
 
@@ -17,15 +17,24 @@ export default function LikedSongsPanel() {
 
   const limit = 50;
   const didInit = useRef(false);
+  const tracksRef = useRef([]);
+  useEffect(() => { tracksRef.current = tracks; }, [tracks]);
 
   // Sets locales para no duplicar y no resucitar quitados
   const [removedUris] = useState(() => new Set());
   const [seenUris] = useState(() => new Set());
 
   const hasMore = useMemo(
-    () => serverTotal == null || offset < serverTotal, // seguimos paginando mientras el servidor diga que quedan
+    () => serverTotal == null || offset < serverTotal,
     [offset, serverTotal]
   );
+
+  // Selección / highlight y focus programático
+  const [highlightUris, setHighlightUris] = useState(new Set());
+  const [selectedUri, setSelectedUri] = useState(null);
+  const [focusUri, setFocusUri] = useState(null);
+  const [focusReqKey, setFocusReqKey] = useState(0);
+  const [focusIndex, setFocusIndex] = useState(null);
 
   const normalize = (t) => {
     if (!t) return null;
@@ -47,7 +56,6 @@ export default function LikedSongsPanel() {
 
   async function fetchPage({ isFirstPage = false } = {}) {
     if (isFirstPage ? loading : loadingMore) return;
-
     isFirstPage ? setLoading(true) : setLoadingMore(true);
     try {
       const data = await api.getLikedTracks({ limit, offset });
@@ -77,25 +85,71 @@ export default function LikedSongsPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // DnD payload útil
+  // DnD payload útil hacia otros paneles
   const handleDragStart = (track, ev) => {
     try {
-      const payload = { type: 'track', uri: track.uri, track };
+      const payload = { type: 'track', fromPlaylistId: 'liked', uri: track.uri, track };
       ev.dataTransfer.setData('application/json', JSON.stringify(payload));
       ev.dataTransfer.setData('text/plain', track.uri);
       ev.dataTransfer.effectAllowed = 'copyMove';
     } catch { }
   };
   const handleDragEnd = () => { };
-  const handleDrop = () => { };
 
-  // Quitar local (no API): actualiza visualTotal y bloquea reaparición
+  // Permitir drop desde Workspace → añade a liked localmente
+  const handleDragOver = (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    try {
+      const json = e.dataTransfer.getData('application/json');
+      const data = json ? JSON.parse(json) : null;
+      const uri = data?.uri || e.dataTransfer.getData('text/plain');
+      if (!uri) return;
+
+      if (tracksRef.current.some(t => t.uri === uri)) return;
+
+      const track = data?.track || { uri };
+      const norm = { ...track, uri: track.uri || uri };
+
+      setTracks(prev => [norm, ...prev]);
+      setVisualTotal(prev => (prev == null ? null : prev + 1));
+
+      seenUris.add(norm.uri);
+      removedUris.delete(norm.uri);
+    } catch { }
+  };
+
+  // Quitar local (no API)
   const handleRemove = (trackUri) => {
     if (!trackUri) return;
     removedUris.add(trackUri);
     setTracks(prev => prev.filter(t => t.uri !== trackUri));
     setVisualTotal(prev => (prev == null ? null : Math.max(0, prev - 1)));
-    seenUris.add(trackUri); // evita reinsertarlo al paginar
+    seenUris.add(trackUri);
+  };
+
+  // Context menu: reusa el mismo evento global que escucha PlaylistWorkspace
+  const onContextMenuTrack = (track, e) => {
+    e.preventDefault();
+    try {
+      const detail = { uri: track?.uri, clientX: e.clientX, clientY: e.clientY, fromPlId: 'liked' };
+      window.dispatchEvent(new CustomEvent('track-contextmenu', { detail }));
+    } catch { }
+  };
+
+  // “Revelar”: calcula índice y fuerza highlight + scroll
+  const revealAndScroll = (uri) => {
+    if (!uri) return;
+    const found = tracksRef.current.some(t => t.uri === uri);
+    if (!found) return; // si no está paginada aún, el Workspace hará fetch y re-intentará allí
+
+    const idx = tracksRef.current.findIndex(t => t.uri === uri);
+    setSelectedUri(uri);
+    setHighlightUris(new Set([uri]));
+    setFocusUri(uri);
+    setFocusIndex(idx);         // 👈 índice real
+    setFocusReqKey(Date.now()); // fallback por URI
   };
 
   return (
@@ -112,9 +166,16 @@ export default function LikedSongsPanel() {
         onLoadMore={() => fetchPage({ isFirstPage: false })}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
-        onDrop={handleDrop}       // no aceptamos drop en “Me gusta”
+        onDrop={handleDrop}
         onRemove={handleRemove}
-      // No pasamos onClose → el botón Cerrar NO aparece
+        onContextMenuTrack={onContextMenuTrack}
+        highlightUris={highlightUris}
+        // focus
+        focusUri={focusUri}
+        focusReqKey={focusReqKey}
+        focusIndex={focusIndex}
+        // Para aceptar drops desde Workspace
+        containerProps={{ onDragOver: handleDragOver, onDrop: handleDrop }}
       />
 
       {/* Botón fallback manual (opcional) */}
